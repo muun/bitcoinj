@@ -1409,16 +1409,17 @@ public class Transaction extends ChildMessage {
      * <p>Passing a null scriptCode produces a key-path (BIP341) sighash. Passing the 32-byte tapleaf hash of the
      * script being spent produces a script-path (BIP342) sighash, which additionally commits to that leaf.</p>
      *
-     * <p>Limitations: only SigHash.DEFAULT, SigHash.ALL and SigHash.ANYONECANPAY_ALL are supported;
-     * SigHash.NONE, SigHash.SINGLE and the annex are not implemented. ANYONECANPAY alone (0x80) is not a valid
-     * taproot sighash type per BIP341, so it is rejected. OP_CODESEPARATOR is not supported: the codesep_pos in the
-     * script-path extension is always committed as 0xffffffff, so this method produces a correct sighash only for
-     * scripts that contain no executed OP_CODESEPARATOR.</p>
+     * <p>Limitations: SigHash.NONE, SigHash.ANYONECANPAY_NONE and the annex are not supported. ANYONECANPAY alone
+     * (0x80) is not a valid taproot sighash type per BIP341, so it is rejected, and so are SINGLE and
+     * ANYONECANPAY_SINGLE for an input without a corresponding output. OP_CODESEPARATOR is not supported: the
+     * codesep_pos in the script-path extension is always committed as 0xffffffff, so this method produces a correct
+     * sighash only for scripts that contain no executed OP_CODESEPARATOR.</p>
      *
      * @param inputIndex   input the signature is being calculated for. Tx signatures are always relative to an input.
      * @param scriptCode   the 32-byte tapleaf hash for a script-path spend, or null for a key-path spend.
      * @param prevOutputs  the previous outputs being spent, one per input, in input order.
-     * @param sigHashType  should be SigHash.DEFAULT, SigHash.ALL or SigHash.ANYONECANPAY_ALL.
+     * @param sigHashType  should be SigHash.DEFAULT, SigHash.ALL, SigHash.SINGLE, SigHash.ANYONECANPAY_ALL or
+     *                     SigHash.ANYONECANPAY_SINGLE.
      */
     public synchronized Sha256Hash hashForTaprootSignature(
             int inputIndex,
@@ -1437,11 +1438,14 @@ public class Transaction extends ChildMessage {
         final int basicSigHashType = sigHashTypeByte & 0x1f;
         final boolean anyoneCanPay = (sigHashTypeByte & SigHash.ANYONECANPAY.value) == SigHash.ANYONECANPAY.value;
         final boolean signAll = (basicSigHashType != SigHash.SINGLE.value) && (basicSigHashType != SigHash.NONE.value);
+        final boolean signSingle = basicSigHashType == SigHash.SINGLE.value;
 
-        // Only SigHash.DEFAULT, SigHash.ALL and SigHash.ANYONECANPAY_ALL supported for now.
-        // ANYONECANPAY alone (0x80) masks to DEFAULT | ANYONECANPAY, not a valid taproot type (BIP341).
-        checkArgument(basicSigHashType == SigHash.DEFAULT.value || basicSigHashType == SigHash.ALL.value);
-        checkArgument(!anyoneCanPay || basicSigHashType == SigHash.ALL.value);
+        // ANYONECANPAY alone (0x80) is not a valid taproot type (BIP341).
+        checkArgument(sigHashType != SigHash.ANYONECANPAY);
+        // NONE is valid in BIP341, but not supported for now.
+        checkArgument(basicSigHashType != SigHash.NONE.value);
+        // SINGLE without a corresponding output is invalid in taproot (BIP341), unlike in legacy and BIP143.
+        checkArgument(!signSingle || inputIndex < outputs.size());
 
         final boolean hasAnnex = false; // Reserved. Not used.
         // According to BIP 341: 175 - is_anyonecanpay * 49 - is_none * 32 + has_annex * 32
@@ -1517,7 +1521,8 @@ public class Transaction extends ChildMessage {
             }
 
             if (signAll) {
-                // output data [?] always included since we checked for SigHashAll
+                // sha_outputs [32]: hash of all outputs, skipped for SINGLE, which commits to just
+                // the corresponding output below instead
                 final ByteArrayOutputStream bosHashOutputs = new UnsafeByteArrayOutputStream(256);
                 for (int i = 0; i < this.outputs.size(); ++i) {
                     uint64ToByteStreamLE(
@@ -1559,7 +1564,17 @@ public class Transaction extends ChildMessage {
 
             // MISSING: do some more hashing and commit to the annex (not supported)
 
-            // MISSING: handle SigHash.Single
+            if (signSingle) {
+                // sha_single_output [32]: hash of the output with the same index as the signed input
+                final TransactionOutput output = this.outputs.get(inputIndex);
+                final byte[] outputScriptBytes = output.getScriptBytes();
+
+                final ByteArrayOutputStream bosHashSingleOutput = new UnsafeByteArrayOutputStream(256);
+                int64ToByteStreamLE(output.getValue().value, bosHashSingleOutput);
+                bosHashSingleOutput.write(new VarInt(outputScriptBytes.length).encode());
+                bosHashSingleOutput.write(outputScriptBytes);
+                bos.write(Sha256Hash.hash(bosHashSingleOutput.toByteArray()));
+            }
 
             // Script path extension (BIP342, ext_flag = 1): commit to the leaf being spent.
             if (hasScriptPath) {

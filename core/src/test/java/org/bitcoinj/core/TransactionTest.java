@@ -581,6 +581,19 @@ public class TransactionTest {
     }
 
     @Test
+    public void testSigHashTaprootSingle() {
+        // Same key-path spend as testSigHashTaproot, signed with SIGHASH_SINGLE (0x03) instead
+        // of ALL. Golden value from btcd v0.24.2: keyPathExpectedSigHash in the main.go snippet in
+        // testSigHashTaprootScriptPath, with txscript.SigHashSingle instead of txscript.SigHashAll.
+        assertTaprootSigHash(
+                1,
+                null,
+                Transaction.SigHash.SINGLE,
+                "e6540ce55c68af0e5ea3ee88f01fb6db8b569339bf49a24c9249b3e663352d9d"
+        );
+    }
+
+    @Test
     public void testSigHashTaprootAnyoneCanPay() {
         // Same key-path spend as testSigHashTaproot, signed with SIGHASH_ALL | SIGHASH_ANYONECANPAY
         // (0x81) instead of ALL. Golden value from btcd v0.24.2: keyPathExpectedSigHash in the
@@ -591,6 +604,36 @@ public class TransactionTest {
                 null,
                 Transaction.SigHash.ANYONECANPAY_ALL,
                 "494fcea1db6f47aea9325255ba8b95c9f336e72a02f734c9f0c733878c463f58"
+        );
+    }
+
+    @Test
+    public void testSigHashTaprootAnyoneCanPaySingle() {
+        // Same key-path spend as testSigHashTaproot, signed with SIGHASH_SINGLE | SIGHASH_ANYONECANPAY
+        // (0x83) instead of ALL. Golden value from btcd v0.24.2: keyPathExpectedSigHash in the
+        // main.go snippet in testSigHashTaprootScriptPath, with
+        // txscript.SigHashSingle|txscript.SigHashAnyOneCanPay instead of txscript.SigHashAll.
+        assertTaprootSigHash(
+                1,
+                null,
+                Transaction.SigHash.ANYONECANPAY_SINGLE,
+                "58f8ae69930509e07f38f1f43e1b421a50d748bbc28722f419d3d011950517a6"
+        );
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testSigHashTaprootAnyoneCanPaySingleWithoutCorrespondingOutput() {
+        // Input 1 has no output 1 to commit to, which BIP341 defines as invalid.
+        final Transaction tx = new Transaction(RegTestParams.get(), Hex.decode(TAPROOT_TX_HEX));
+        final TransactionOutput onlyOutput = tx.getOutput(0);
+        tx.clearOutputs();
+        tx.addOutput(onlyOutput);
+
+        tx.hashForTaprootSignature(
+                1,
+                null,
+                parseTaprootPrevOuts(),
+                Transaction.SigHash.ANYONECANPAY_SINGLE
         );
     }
 
@@ -662,6 +705,19 @@ public class TransactionTest {
     }
 
     @Test
+    public void testSigHashTaprootScriptPathSingle() {
+        // Same tapscript leaf spend as testSigHashTaprootScriptPath, signed with SIGHASH_SINGLE
+        // (0x03) instead of ALL. Golden value from btcd v0.24.2: the main.go snippet in
+        // testSigHashTaprootScriptPath, with txscript.SigHashSingle instead of txscript.SigHashAll.
+        assertTaprootSigHash(
+                0,
+                taprootTestTapLeafHash(),
+                Transaction.SigHash.SINGLE,
+                "0e5dcd682aad28f3e771f9b385436e62b3994531c65cf1fe77524dbd6bfa5d66"
+        );
+    }
+
+    @Test
     public void testSigHashTaprootScriptPathAnyoneCanPay() {
         // Same tapscript leaf spend as testSigHashTaprootScriptPath, signed with
         // SIGHASH_ALL | SIGHASH_ANYONECANPAY (0x81) instead of ALL. Golden value from btcd v0.24.2:
@@ -672,6 +728,20 @@ public class TransactionTest {
                 taprootTestTapLeafHash(),
                 Transaction.SigHash.ANYONECANPAY_ALL,
                 "29f572084d6730eacc50d4cd5cb42326c13d19a6d4cf20b3f434266115141395"
+        );
+    }
+
+    @Test
+    public void testSigHashTaprootScriptPathAnyoneCanPaySingle() {
+        // Same tapscript leaf spend as testSigHashTaprootScriptPath, signed with
+        // SIGHASH_SINGLE | SIGHASH_ANYONECANPAY (0x83) instead of ALL. Golden value from btcd v0.24.2:
+        // the main.go snippet in testSigHashTaprootScriptPath, with
+        // txscript.SigHashSingle|txscript.SigHashAnyOneCanPay instead of txscript.SigHashAll.
+        assertTaprootSigHash(
+                0,
+                taprootTestTapLeafHash(),
+                Transaction.SigHash.ANYONECANPAY_SINGLE,
+                "06d4789e8ab6b8df6d4de2a5525be6dd8032bccf2df1ad6d8783a7cd0d04f6ad"
         );
     }
 
